@@ -1,0 +1,42 @@
+From: News <news@example.com>
+Subject: weekly
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8">
+<style type="text/css">
+  body { margin:0; padding:0; background-color:#f4f5f7; font-family:-apple-system,Helvetica,Arial,sans-serif; color:#222222; }
+  .card { background:#ffffff; border:1px solid #e3e5e8; border-radius:10px; }
+  .muted { color: rgb(120, 124, 130); }
+  .tag { background: hsl(48, 100%, 88%); color: #7a5b00; border-radius: 4px; padding: 2px 6px; }
+  a { color: #0b63ce; }
+  .btn { background-image: linear-gradient(180deg, #2f80ed 0%, #1c62c4 100%); color: white !important; }
+  .warn { border-left: 4px solid orange; background: #fff8e6; }
+  @media only screen and (max-width: 600px) { .card { border-color: #ccc !important; } }
+  [style*="color:red"] { font-weight: bold; }
+</style></head>
+<body bgcolor="#f4f5f7" text="#222222">
+<table width="100%" bgcolor="#f4f5f7" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
+ <table width="600" class="card" cellpadding="0" cellspacing="0">
+  <tr><td bgcolor="#1f2a44" style="padding:18px 24px;border-radius:10px 10px 0 0">
+    <font color="#ffffff" size="5"><b>每周简报</b></font> <font color="#9fb3d9">第 48 期</font></td></tr>
+  <tr><td style="padding:24px">
+    <h2 style="margin:0 0 8px;color:#111">本周更新 <span class="tag">新功能</span></h2>
+    <p class="muted" style="margin:0 0 16px">2026 年 11 月 28 日 · 阅读约 3 分钟</p>
+    <p style="line-height:1.6">新版本已经上线，带来了更快的同步速度和全新的<a href="https://example.com">搜索体验</a>。
+       <span style="color:red">注意：</span>旧版客户端将在下月停止支持。</p>
+    <div class="warn" style="padding:10px 14px;margin:16px 0;color:#5b4300">升级前请先备份数据。</div>
+    <table width="100%" cellpadding="8" style="border-collapse:collapse">
+      <tr style="background-color:#f0f2f5"><th align="left" style="border-bottom:2px solid #d0d4da">项目</th><th align="right" style="border-bottom:2px solid #d0d4da">数量</th></tr>
+      <tr><td style="border-bottom:1px solid #eee">同步次数</td><td align="right" style="border-bottom:1px solid #eee;color:#1a7f37">12,480</td></tr>
+      <tr><td style="border-bottom:1px solid #eee">失败次数</td><td align="right" style="border-bottom:1px solid #eee;color:#c62828">17</td></tr>
+    </table>
+    <p style="margin:20px 0 0"><a class="btn" href="https://example.com/go" style="display:inline-block;padding:10px 18px;border-radius:6px;text-decoration:none">查看详情</a></p>
+  </td></tr>
+  <tr><td style="padding:14px 24px;background:#fafbfc;border-top:1px solid #e3e5e8;border-radius:0 0 10px 10px;font-size:12px;color:#8a8f98">
+    你收到这封邮件是因为订阅了产品更新。<a href="https://example.com/unsub" style="color:#8a8f98">退订</a></td></tr>
+ </table>
+</td></tr></table>
+</body></html>

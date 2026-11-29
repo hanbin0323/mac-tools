@@ -1,0 +1,64 @@
+From: Example Store <store@example.com>
+To: alex@example.org
+Subject: Your order has shipped
+Date: Sat, 28 Nov 2026 09:12:00 +0000
+Message-ID: <abc123@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/related;
+ boundary="REL-boundary"
+
+--REL-boundary
+Content-Type: multipart/alternative; boundary="ALT-boundary"
+
+--ALT-boundary
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Hi Alex,
+
+Thanks for shopping with us. Your order has shipped.
+
+--ALT-boundary
+Content-Type: text/html; charset="iso-8859-1"
+Content-Transfer-Encoding: quoted-printable
+
+<!DOCTYPE html>
+<html><head><meta http-equiv=3D"Content-Type" content=3D"text/html; charset=
+=3Diso-8859-1">
+<title>Your order</title><style>.a > b { color: red }</style></head>
+<body>
+<div style=3D"display:none;max-height:0;overflow:hidden">Hidden preheader t=
+ext that should not be translated &zwnj;&nbsp;&zwnj;</div>
+<table width=3D"600"><tr><td>
+<h1>Your order has shipped</h1>
+<p>Hi Alex,</p>
+<p>Thanks for shopping with us. Your order <b>#48213</b> left our warehouse=
+ this morning and
+should arrive within <a href=3D"https://example.com/track?id=3D48213&amp;x=
+=3D1">three business days</a>.</p>
+<p>Delivery address:<br>12 Harbor Street<br>Portland, OR 97201</p>
+Questions? Reply to this email.<br><br>We usually answer within a day &mdas=
+h; caf&eacute; hours excluded.<br><br>
+<ul><li>Wireless keyboard &times; 1</li><li>USB-C cable &times; 2</li></ul>
+<a href=3D"https://example.com/track" style=3D"display:block;background:#06=
+c;color:#fff;padding:10px">Track your package</a>
+<pre>code block: do not translate</pre>
+<p>https://example.com/unsubscribe</p>
+<p>&#24863;&#35874;&#24744;&#30340;&#24800;&#39038;&#12290;</p>
+<!-- a comment with <b>tags</b> -->
+<p title=3D"a > b">The team at Example Store</p>
+</td></tr></table>
+<img src=3D"cid:logo@example" alt=3D"logo">
+</body></html>
+--ALT-boundary--
+
+--REL-boundary
+Content-Type: image/png; name="logo.png"
+Content-Transfer-Encoding: base64
+Content-ID: <logo@example>
+Content-Disposition: inline; filename="logo.png"
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9
+awAAAABJRU5ErkJggg==
+
+--REL-boundary--

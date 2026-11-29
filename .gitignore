@@ -1,0 +1,8 @@
+# 编译产物和打包结果：都能用 build.sh / release.sh 重新生成
+build/
+dist/
+*.dmg
+*.zip
+
+# macOS
+.DS_Store
