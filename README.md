@@ -9,6 +9,14 @@
 | [`mail-translate/`](./mail-translate/) | 邮件翻译 | Apple Mail 扩展：调用系统本地翻译做段落双语对照，外加 HTML 邮件深色模式 |
 | `release/` | 出包脚本 | 统一的 Developer ID 签名、苹果公证与 `.dmg` 安装盘制作脚本 |
 
+## 界面预览
+
+<p>
+  <img src="https://hanbin.life/images/software/clipboard-history.png" width="420" alt="剪贴板历史设置界面">
+  <img src="https://hanbin.life/images/software/finder-plus.png" width="480" alt="访达增强设置界面">
+  <img src="https://hanbin.life/images/software/mail-translator.png" width="430" alt="邮件翻译设置界面">
+</p>
+
 ## 直接下载安装包
 
 不想自己编译的话，可以直接下载已用开发者证书签名并通过苹果公证的 `.dmg` 安装盘，拖进「应用程序」即可使用：
