@@ -41,24 +41,39 @@ final class FinderSync: FIFinderSync {
             return i
         }
 
-        // 新建文件：只在文件夹空白处和工具栏里出现。
+        var needSeparator = false
+        func addGroup(_ items: [NSMenuItem]) {
+            guard !items.isEmpty else { return }
+            if needSeparator { menu.addItem(.separator()) }
+            for it in items { menu.addItem(it) }
+            needSeparator = true
+        }
+
+        // 组 1：新建文件（只在文件夹空白处和工具栏里出现）
+        var createGroup: [NSMenuItem] = []
         if cfg.showNewFile && !forItems {
             let templates = Actions.templates()
             if !templates.isEmpty {
                 let parent = item("新建文件", "doc.badge.plus", #selector(noop(_:)))
                 let sub = NSMenu(title: "")
                 for (n, t) in templates.prefix(40).enumerated() {
-                    sub.addItem(item(t.lastPathComponent, "doc", #selector(newFile(_:)), tag: 1000 + n))
+                    let mi = item(t.lastPathComponent, "doc", #selector(newFile(_:)), tag: 1000 + n)
+                    let icon = NSWorkspace.shared.icon(forFile: t.path)
+                    icon.size = NSSize(width: 16, height: 16)
+                    mi.image = icon
+                    sub.addItem(mi)
                 }
                 parent.submenu = sub
-                menu.addItem(parent)
+                createGroup.append(parent)
             }
         }
+        addGroup(createGroup)
 
+        // 组 2：打开终端 / 用…打开
+        var openGroup: [NSMenuItem] = []
         if cfg.showTerminal {
-            menu.addItem(item("在这里打开终端", "terminal", #selector(openTerminal(_:))))
+            openGroup.append(item("在这里打开终端", "terminal", #selector(openTerminal(_:))))
         }
-
         if cfg.showOpenWith {
             let apps = cfg.editors.filter { FileManager.default.fileExists(atPath: $0) }
             if !apps.isEmpty {
@@ -73,10 +88,13 @@ final class FinderSync: FIFinderSync {
                     sub.addItem(i)
                 }
                 parent.submenu = sub
-                menu.addItem(parent)
+                openGroup.append(parent)
             }
         }
+        addGroup(openGroup)
 
+        // 组 3：拷贝路径 / 剪切粘贴
+        var fileOpsGroup: [NSMenuItem] = []
         if cfg.showCopyPath {
             let parent = item("拷贝路径", "doc.on.clipboard", #selector(noop(_:)))
             let sub = NSMenu(title: "")
@@ -85,10 +103,22 @@ final class FinderSync: FIFinderSync {
             sub.addItem(item("名称", "textformat", #selector(copyPath(_:)), tag: 3000 + Actions.PathStyle.name.rawValue))
             sub.addItem(item("终端里可用的路径", "terminal", #selector(copyPath(_:)), tag: 3000 + Actions.PathStyle.shell.rawValue))
             parent.submenu = sub
-            menu.addItem(parent)
+            fileOpsGroup.append(parent)
         }
+        if cfg.showCutPaste {
+            if forItems {
+                fileOpsGroup.append(item("剪切", "scissors", #selector(cut(_:))))
+            } else {
+                let count = Actions.cutItems().count
+                if count > 0 {
+                    fileOpsGroup.append(item("粘贴到这里（\(count) 项）", "arrow.down.doc", #selector(paste(_:))))
+                }
+            }
+        }
+        addGroup(fileOpsGroup)
 
-        // 图片和 Sooty：只在选中的文件上出现。
+        // 组 4：图片处理 / 发送到 Sooty（只在选中的文件上出现）
+        var extraGroup: [NSMenuItem] = []
         let selection = forItems ? (FIFinderSyncController.default().selectedItemURLs() ?? []) : []
         if cfg.showImageTools && selection.contains(where: Images.isImage) {
             let parent = item("图片", "photo", #selector(noop(_:)))
@@ -110,22 +140,12 @@ final class FinderSync: FIFinderSync {
             sub.addItem(item("拷贝 Base64", "number", #selector(imageAction(_:)), tag: 4032))
             sub.addItem(item("拷贝 Data URI", "link", #selector(imageAction(_:)), tag: 4033))
             parent.submenu = sub
-            menu.addItem(parent)
+            extraGroup.append(parent)
         }
         if cfg.showSooty && forItems && Sooty.installed {
-            menu.addItem(item("发送到 Sooty", "tray.and.arrow.down", #selector(sendToSooty(_:))))
+            extraGroup.append(item("发送到 Sooty", "tray.and.arrow.down", #selector(sendToSooty(_:))))
         }
-
-        if cfg.showCutPaste {
-            if forItems {
-                menu.addItem(item("剪切", "scissors", #selector(cut(_:))))
-            } else {
-                let count = Actions.cutItems().count
-                if count > 0 {
-                    menu.addItem(item("粘贴到这里（\(count) 项）", "arrow.down.doc", #selector(paste(_:))))
-                }
-            }
-        }
+        addGroup(extraGroup)
         return menu.items.isEmpty ? nil : menu
     }
 

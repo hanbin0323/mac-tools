@@ -6,3 +6,6 @@ dist/
 
 # macOS
 .DS_Store
+
+# 截图配图
+screenshots/

@@ -176,12 +176,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // 已经有一个在跑就不重复启动
-        let me = NSRunningApplication.current
-        if let id = Bundle.main.bundleIdentifier,
-           NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0 != me }) {
-            NSApp.terminate(nil)
-            return
+        // 已经有一个在跑就不重复启动（使用 CH_HOME 独立演示目录时允许并存）
+        let customHome = !(ProcessInfo.processInfo.environment["CH_HOME"] ?? "").isEmpty
+        if !customHome {
+            let me = NSRunningApplication.current
+            if let id = Bundle.main.bundleIdentifier,
+               NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0 != me }) {
+                NSApp.terminate(nil)
+                return
+            }
         }
         buildMainMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -196,6 +199,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !model.prefs.welcomed {
             model.prefs.welcomed = true
             showSettings()
+        }
+        if ProcessInfo.processInfo.environment["CH_SHOW_PANEL"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                self.model.panel.show()
+            }
         }
     }
 
@@ -260,12 +268,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func showSettings() {
         if settingsWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 680),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 680),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             w.title = "剪贴板历史"
             w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: SettingsView(model: model))
-            w.contentMinSize = NSSize(width: 500, height: 480)
+            w.contentMinSize = NSSize(width: 520, height: 500)
             w.center()
             settingsWindow = w
         }

@@ -4,6 +4,15 @@ import Foundation
 struct ClipItem: Codable, Equatable, Identifiable {
     enum Kind: String, Codable { case text, image, files }
 
+    /// 文字条目的语义分类，用于面板左侧细分图标。
+    enum TextBadge: Equatable {
+        case color(String)   // 规范化后的 6 位大写十六进制，如 "34A77A"
+        case link
+        case code
+        case path
+        case plain
+    }
+
     var id: String
     var kind: Kind
     var text: String?          // kind == .text
@@ -44,6 +53,42 @@ struct ClipItem: Codable, Equatable, Identifiable {
         if let appName { parts.append(appName) }
         return parts.joined(separator: "\n")
     }
+
+    var textBadge: TextBadge {
+        guard kind == .text else { return .plain }
+        let raw = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return .plain }
+
+        if raw.hasPrefix("#") && !raw.contains("\n") {
+            let hex = String(raw.dropFirst())
+            if (hex.count == 6 || hex.count == 3), hex.allSatisfy(\.isHexDigit) {
+                let full = hex.count == 3 ? hex.map { "\($0)\($0)" }.joined() : hex
+                return .color(full.uppercased())
+            }
+        }
+        if !raw.contains("\n") && !raw.contains(" ") {
+            let lower = raw.lowercased()
+            if lower.hasPrefix("https://") || lower.hasPrefix("http://") {
+                return .link
+            }
+            if (raw.hasPrefix("~/") || raw.hasPrefix("/")), raw.count > 2 {
+                return .path
+            }
+        }
+        let codePrefixes = [
+            "git ", "xcrun ", "brew ", "curl ", "cd ", "sudo ", "npm ", "pnpm ", "python", "swift ",
+            "let ", "var ", "func ", "import ", "struct ", "class ", "enum ", "const ", "export ", "def ", "return ",
+        ]
+        let firstLine = raw.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? raw
+        if codePrefixes.contains(where: { firstLine.hasPrefix($0) }) {
+            return .code
+        }
+        if raw.contains("\n"),
+           raw.contains("{") || raw.contains("}") || raw.contains("->") || raw.contains("==") || raw.contains("    ") {
+            return .code
+        }
+        return .plain
+    }
 }
 
 struct ExcludedApp: Codable, Equatable, Identifiable {
@@ -59,7 +104,7 @@ struct HotKeySpec: Codable, Equatable {
     var display: String
 
     static let cmd: UInt32 = 0x100, shift: UInt32 = 0x200, option: UInt32 = 0x800, control: UInt32 = 0x1000
-    static let `default` = HotKeySpec(keyCode: 9, modifiers: cmd | shift, display: "⇧⌘V")
+    static let `default` = HotKeySpec(keyCode: 8, modifiers: cmd | option, display: "⌥⌘C")
 }
 
 /// 用户设置。
@@ -92,9 +137,12 @@ struct Prefs: Codable, Equatable {
 }
 
 enum Paths {
-    /// 数据目录：~/Library/Application Support/ClipboardHistory
+    /// 数据目录：默认 ~/Library/Application Support/ClipboardHistory，设 CH_HOME 可切换独立目录（如截图演示）。
     static var dataDir: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if let o = ProcessInfo.processInfo.environment["CH_HOME"], !o.isEmpty {
+            return URL(fileURLWithPath: o, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ClipboardHistory", isDirectory: true)
     }
 

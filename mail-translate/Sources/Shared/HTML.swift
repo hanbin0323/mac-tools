@@ -40,11 +40,11 @@ enum Style {
     /// 插在原文段落后面的译文块。用 span + display:block，放进 <p>、<td>、<li> 里都合法。
     static func translationBlock(_ text: String, cfg: Config) -> String {
         let color = safeColor(cfg.accentColor)
-        var css = "display:block;margin:4px 0 6px 0;letter-spacing:normal;text-transform:none;"
+        var css = "display:block;margin:6px 0 8px 0;line-height:1.62;font-weight:normal;font-style:normal;letter-spacing:normal;text-transform:none;"
         switch cfg.style {
         case "plain": break
-        case "highlight": css += "padding:3px 7px;background:\(color)24;border-radius:5px;"
-        default: css += "padding:0 0 0 9px;border-left:3px solid \(color);"
+        case "highlight": css += "padding:5px 10px;background:\(color)20;border-radius:6px;"
+        default: css += "padding:1px 0 1px 10px;border-left:3px solid \(color);border-radius:1.5px;"
         }
         if cfg.fontScale != 100 { css += "font-size:\(max(50, min(200, cfg.fontScale)))%;" }
         if cfg.opacity < 100 { css += "opacity:\(Double(max(20, cfg.opacity)) / 100);" }
@@ -554,7 +554,7 @@ final class PlainDoc: TranslatableDoc {
         let dark = DarkContext(cfg: cfg, emailSupportsDark: false)?.headBlock() ?? ""
         return """
         <html><head><meta charset="utf-8">\(dark)</head>\
-        <body style="font-family:-apple-system,'Helvetica Neue',sans-serif;font-size:14px;line-height:1.5">
+        <body style="font-family:-apple-system,'PingFang SC','Helvetica Neue',sans-serif;font-size:14.5px;line-height:1.65;max-width:700px;padding:4px 2px">
         \(body)</body></html>
         """
     }

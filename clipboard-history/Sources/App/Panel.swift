@@ -14,64 +14,273 @@ final class HistoryPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 }
 
-/// 选中行始终用强调色（列表本身不抢输入焦点，否则会显示成灰色）。
+/// 自适应深浅色的毛玻璃背景，带 1pt 半透明细描边防止在纯白或深色背景上发虚。
+final class PanelBackgroundView: NSVisualEffectView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        material = .popover
+        state = .active
+        blendingMode = .behindWindow
+        wantsLayer = true
+        layer?.cornerRadius = 14
+        layer?.masksToBounds = true
+        layer?.borderWidth = 1
+        updateBorder()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBorder()
+    }
+
+    override func layout() {
+        super.layout()
+        updateBorder()
+    }
+
+    private func updateBorder() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            layer?.borderColor = NSColor(white: isDark ? 1 : 0, alpha: isDark ? 0.15 : 0.10).cgColor
+        }
+    }
+}
+
+/// 选中行始终用强调色，并把选中状态同步给内部 RowCell 以确保高对比反白。
 final class EmphasizedRowView: NSTableRowView {
     override var isEmphasized: Bool { get { true } set {} }
+    override var isSelected: Bool {
+        didSet {
+            for sub in subviews { (sub as? RowCell)?.setSelected(isSelected) }
+        }
+    }
 }
 
 final class RowCell: NSTableCellView {
+    enum IconStyle {
+        case file
+        case image
+        case color(NSColor)
+        case symbol(NSColor, plain: Bool)
+    }
+
+    let badgeBox = NSView()
     let icon = NSImageView()
     let title = NSTextField(labelWithString: "")
     let subtitle = NSTextField(labelWithString: "")
+    let hintBox = NSView()
     let hint = NSTextField(labelWithString: "")
     let pin = NSImageView()
 
+    private var iconWidth: NSLayoutConstraint!
+    private var iconHeight: NSLayoutConstraint!
+    private var iconStyle: IconStyle = .symbol(.secondaryLabelColor, plain: true)
+    private var isRowSelected = false
+
     override init(frame: NSRect) {
         super.init(frame: frame)
+
+        badgeBox.wantsLayer = true
+        badgeBox.layer?.cornerRadius = 7
+        badgeBox.layer?.masksToBounds = true
+
         icon.imageScaling = .scaleProportionallyUpOrDown
-        icon.wantsLayer = true
-        icon.layer?.cornerRadius = 4
-        icon.layer?.masksToBounds = true
-        title.font = .systemFont(ofSize: 13)
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        badgeBox.addSubview(icon)
+
+        title.font = .systemFont(ofSize: 13, weight: .medium)
         title.lineBreakMode = .byTruncatingTail
         title.maximumNumberOfLines = 1
-        subtitle.font = .systemFont(ofSize: 10.5)
+
+        subtitle.font = .systemFont(ofSize: 11)
         subtitle.textColor = .secondaryLabelColor
         subtitle.lineBreakMode = .byTruncatingMiddle
-        hint.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        hint.textColor = .tertiaryLabelColor
-        hint.alignment = .right
+        subtitle.maximumNumberOfLines = 1
+
+        hintBox.wantsLayer = true
+        hintBox.layer?.cornerRadius = 4.5
+        hintBox.layer?.masksToBounds = true
+
+        hint.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .medium)
+        hint.alignment = .center
+        hint.translatesAutoresizingMaskIntoConstraints = false
+        hintBox.addSubview(hint)
+
         pin.image = NSImage(systemSymbolName: "pin.fill", accessibilityDescription: "已固定")
-        pin.contentTintColor = .systemOrange
-        pin.symbolConfiguration = .init(pointSize: 9, weight: .regular)
-        for v in [icon, title, subtitle, hint, pin] {
+        pin.symbolConfiguration = .init(pointSize: 9.5, weight: .medium)
+
+        for v in [badgeBox, title, subtitle, hintBox, pin] {
             v.translatesAutoresizingMaskIntoConstraints = false
             addSubview(v)
         }
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         subtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        hint.setContentHuggingPriority(.required, for: .horizontal)
-        hint.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        iconWidth = icon.widthAnchor.constraint(equalToConstant: 16)
+        iconHeight = icon.heightAnchor.constraint(equalToConstant: 16)
+
         NSLayoutConstraint.activate([
-            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 32),
-            icon.heightAnchor.constraint(equalToConstant: 32),
-            title.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 10),
-            title.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            badgeBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            badgeBox.centerYAnchor.constraint(equalTo: centerYAnchor),
+            badgeBox.widthAnchor.constraint(equalToConstant: 32),
+            badgeBox.heightAnchor.constraint(equalToConstant: 32),
+
+            icon.centerXAnchor.constraint(equalTo: badgeBox.centerXAnchor),
+            icon.centerYAnchor.constraint(equalTo: badgeBox.centerYAnchor),
+            iconWidth,
+            iconHeight,
+
+            title.leadingAnchor.constraint(equalTo: badgeBox.trailingAnchor, constant: 10),
+            title.topAnchor.constraint(equalTo: topAnchor, constant: 7),
             title.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -6),
+
             subtitle.leadingAnchor.constraint(equalTo: title.leadingAnchor),
             subtitle.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 2),
             subtitle.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -6),
-            hint.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            hint.centerYAnchor.constraint(equalTo: centerYAnchor),
-            hint.widthAnchor.constraint(equalToConstant: 26),
-            pin.trailingAnchor.constraint(equalTo: hint.leadingAnchor, constant: -4),
+
+            hintBox.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            hintBox.centerYAnchor.constraint(equalTo: centerYAnchor),
+            hintBox.widthAnchor.constraint(equalToConstant: 28),
+            hintBox.heightAnchor.constraint(equalToConstant: 18),
+
+            hint.centerXAnchor.constraint(equalTo: hintBox.centerXAnchor),
+            hint.centerYAnchor.constraint(equalTo: hintBox.centerYAnchor),
+
+            pin.trailingAnchor.constraint(equalTo: hintBox.leadingAnchor, constant: -6),
             pin.centerYAnchor.constraint(equalTo: centerYAnchor),
             pin.widthAnchor.constraint(equalToConstant: 12),
         ])
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    func configureIcon(style: IconStyle, image: NSImage?) {
+        iconStyle = style
+        icon.image = image
+        switch style {
+        case .image:
+            icon.isHidden = false
+            iconWidth.constant = 32
+            iconHeight.constant = 32
+        case .file:
+            icon.isHidden = false
+            iconWidth.constant = 28
+            iconHeight.constant = 28
+        case .color:
+            icon.isHidden = true
+            iconWidth.constant = 0
+            iconHeight.constant = 0
+        case .symbol:
+            icon.isHidden = false
+            iconWidth.constant = 16
+            iconHeight.constant = 16
+        }
+        applyColors()
+    }
+
+    func setSelected(_ selected: Bool) {
+        isRowSelected = selected
+        applyColors()
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet {
+            isRowSelected = (backgroundStyle == .emphasized)
+            applyColors()
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyColors()
+    }
+
+    private func applyColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if isRowSelected {
+                title.textColor = .white
+                subtitle.textColor = NSColor(white: 1, alpha: 0.78)
+                hint.textColor = NSColor(white: 1, alpha: 0.92)
+                hintBox.layer?.backgroundColor = NSColor(white: 1, alpha: 0.18).cgColor
+                pin.contentTintColor = NSColor(srgbRed: 1, green: 0.86, blue: 0.38, alpha: 1)
+            } else {
+                title.textColor = .labelColor
+                subtitle.textColor = .secondaryLabelColor
+                hint.textColor = .tertiaryLabelColor
+                hintBox.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.35).cgColor
+                pin.contentTintColor = .systemOrange
+            }
+
+            switch iconStyle {
+            case .file:
+                badgeBox.layer?.backgroundColor = NSColor.clear.cgColor
+                badgeBox.layer?.borderWidth = 0
+                icon.contentTintColor = nil
+            case .image:
+                badgeBox.layer?.backgroundColor = NSColor.clear.cgColor
+                badgeBox.layer?.borderWidth = 0.5
+                badgeBox.layer?.borderColor = (isRowSelected
+                    ? NSColor(white: 1, alpha: 0.35)
+                    : NSColor.separatorColor).cgColor
+                icon.contentTintColor = nil
+            case .color(let swatch):
+                badgeBox.layer?.backgroundColor = swatch.cgColor
+                badgeBox.layer?.borderWidth = 1
+                badgeBox.layer?.borderColor = (isRowSelected
+                    ? NSColor(white: 1, alpha: 0.6)
+                    : NSColor(white: 0, alpha: 0.14)).cgColor
+                icon.contentTintColor = nil
+            case .symbol(let tint, let plain):
+                badgeBox.layer?.borderWidth = 0
+                if isRowSelected {
+                    badgeBox.layer?.backgroundColor = NSColor(white: 1, alpha: 0.20).cgColor
+                    icon.contentTintColor = .white
+                } else {
+                    badgeBox.layer?.backgroundColor = (plain
+                        ? NSColor.quaternaryLabelColor.withAlphaComponent(0.45)
+                        : tint.withAlphaComponent(0.13)).cgColor
+                    icon.contentTintColor = tint
+                }
+            }
+        }
+    }
+}
+
+/// 底栏小键帽视图（如 ↩、⌘P、esc），自适应深浅色。
+final class KeycapView: NSView {
+    private let label = NSTextField(labelWithString: "")
+
+    init(_ key: String) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 4
+        layer?.borderWidth = 0.5
+        label.stringValue = key
+        label.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
+        label.textColor = .secondaryLabelColor
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 4.5),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4.5),
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 1.5),
+            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1.5),
+        ])
+        updateAppearance()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.42).cgColor
+            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.6).cgColor
+        }
+    }
 }
 
 /// 屏幕下方一闪而过的小提示。
@@ -114,12 +323,13 @@ enum Toast {
     }
 }
 
-/// 历史面板：搜索框 + 列表。
+/// 历史面板：搜索框 + 列表 + 键帽底栏。
 final class PanelController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSWindowDelegate {
     private let store: HistoryStore
     private let onChoose: (ClipItem) -> Void
     private let panel: HistoryPanel
     private let field = NSTextField()
+    private let countLabel = NSTextField(labelWithString: "")
     private let table = NSTableView()
     private let empty = NSTextField(labelWithString: "")
     private var rows: [ClipItem] = []
@@ -136,7 +346,7 @@ final class PanelController: NSObject, NSTableViewDataSource, NSTableViewDelegat
     init(store: HistoryStore, onChoose: @escaping (ClipItem) -> Void) {
         self.store = store
         self.onChoose = onChoose
-        panel = HistoryPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 480),
+        panel = HistoryPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 500),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
         buildUI()
@@ -154,27 +364,28 @@ final class PanelController: NSObject, NSTableViewDataSource, NSTableViewDelegat
         panel.onCancel = { [weak self] in self?.hide() }
         panel.onKeyEquivalent = { [weak self] e in self?.handleCommandKey(e) ?? false }
 
-        let bg = NSVisualEffectView()
-        bg.material = .popover
-        bg.state = .active
-        bg.blendingMode = .behindWindow
-        bg.wantsLayer = true
-        bg.layer?.cornerRadius = 12
-        bg.layer?.masksToBounds = true
+        let bg = PanelBackgroundView()
         panel.contentView = bg
 
         let glass = NSImageView(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil) ?? NSImage())
         glass.contentTintColor = .secondaryLabelColor
-        glass.symbolConfiguration = .init(pointSize: 15, weight: .regular)
+        glass.symbolConfiguration = .init(pointSize: 15, weight: .medium)
 
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 17)
+        field.font = .systemFont(ofSize: 16.5)
         field.placeholderString = "搜索剪贴板历史…"
         field.delegate = self
         field.cell?.isScrollable = true
         field.cell?.wraps = false
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        countLabel.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
+        countLabel.textColor = .tertiaryLabelColor
+        countLabel.alignment = .right
+        countLabel.setContentHuggingPriority(.required, for: .horizontal)
+        countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
         let line = NSBox()
         line.boxType = .separator
@@ -183,7 +394,7 @@ final class PanelController: NSObject, NSTableViewDataSource, NSTableViewDelegat
         col.resizingMask = .autoresizingMask
         table.addTableColumn(col)
         table.headerView = nil
-        table.rowHeight = 44
+        table.rowHeight = 48
         table.style = .inset
         table.backgroundColor = .clear
         table.intercellSpacing = NSSize(width: 0, height: 2)
@@ -210,13 +421,12 @@ final class PanelController: NSObject, NSTableViewDataSource, NSTableViewDelegat
         empty.alignment = .center
         empty.font = .systemFont(ofSize: 13)
 
-        let footer = NSTextField(labelWithString: "↩ 粘贴   ⌘1–9 直接粘贴   ⌘P 固定   ⌘⌫ 删除   esc 关闭")
-        footer.font = .systemFont(ofSize: 10.5)
-        footer.textColor = .tertiaryLabelColor
-        footer.alignment = .center
-        footer.lineBreakMode = .byTruncatingTail
+        let footerLine = NSBox()
+        footerLine.boxType = .separator
 
-        for v in [glass, field, line, scroll, empty, footer] as [NSView] {
+        let footer = makeFooterBar()
+
+        for v in [glass, field, countLabel, line, scroll, empty, footerLine, footer] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             bg.addSubview(v)
         }
@@ -224,23 +434,59 @@ final class PanelController: NSObject, NSTableViewDataSource, NSTableViewDelegat
             glass.leadingAnchor.constraint(equalTo: bg.leadingAnchor, constant: 16),
             glass.centerYAnchor.constraint(equalTo: field.centerYAnchor),
             glass.widthAnchor.constraint(equalToConstant: 20),
+
             field.leadingAnchor.constraint(equalTo: glass.trailingAnchor, constant: 8),
-            field.trailingAnchor.constraint(equalTo: bg.trailingAnchor, constant: -16),
+            field.trailingAnchor.constraint(equalTo: countLabel.leadingAnchor, constant: -10),
             field.topAnchor.constraint(equalTo: bg.topAnchor, constant: 14),
+
+            countLabel.trailingAnchor.constraint(equalTo: bg.trailingAnchor, constant: -16),
+            countLabel.centerYAnchor.constraint(equalTo: field.centerYAnchor),
+
             line.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 12),
             line.leadingAnchor.constraint(equalTo: bg.leadingAnchor),
             line.trailingAnchor.constraint(equalTo: bg.trailingAnchor),
+
             scroll.topAnchor.constraint(equalTo: line.bottomAnchor, constant: 4),
             scroll.leadingAnchor.constraint(equalTo: bg.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: bg.trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -6),
-            footer.leadingAnchor.constraint(equalTo: bg.leadingAnchor, constant: 12),
-            footer.trailingAnchor.constraint(equalTo: bg.trailingAnchor, constant: -12),
+            scroll.bottomAnchor.constraint(equalTo: footerLine.topAnchor, constant: -4),
+
+            footerLine.leadingAnchor.constraint(equalTo: bg.leadingAnchor),
+            footerLine.trailingAnchor.constraint(equalTo: bg.trailingAnchor),
+            footerLine.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -7),
+
+            footer.centerXAnchor.constraint(equalTo: bg.centerXAnchor),
             footer.bottomAnchor.constraint(equalTo: bg.bottomAnchor, constant: -8),
+
             empty.centerXAnchor.constraint(equalTo: scroll.centerXAnchor),
             empty.centerYAnchor.constraint(equalTo: scroll.centerYAnchor),
             empty.widthAnchor.constraint(lessThanOrEqualTo: scroll.widthAnchor, constant: -40),
         ])
+    }
+
+    private func makeFooterBar() -> NSView {
+        func pair(_ key: String, _ action: String) -> NSView {
+            let cap = KeycapView(key)
+            let lbl = NSTextField(labelWithString: action)
+            lbl.font = .systemFont(ofSize: 10.5)
+            lbl.textColor = .tertiaryLabelColor
+            let s = NSStackView(views: [cap, lbl])
+            s.orientation = .horizontal
+            s.alignment = .centerY
+            s.spacing = 4
+            return s
+        }
+        let bar = NSStackView(views: [
+            pair("↩", "粘贴"),
+            pair("⌘1–9", "直达"),
+            pair("⌘P", "固定"),
+            pair("⌘⌫", "删除"),
+            pair("esc", "关闭"),
+        ])
+        bar.orientation = .horizontal
+        bar.alignment = .centerY
+        bar.spacing = 12
+        return bar
     }
 
     // MARK: 显示 / 隐藏
@@ -292,7 +538,14 @@ final class PanelController: NSObject, NSTableViewDataSource, NSTableViewDelegat
     }
 
     private func reload(select: Int, preferID: String? = nil) {
-        rows = store.search(field.stringValue)
+        let query = field.stringValue
+        rows = store.search(query)
+        let total = store.items.count
+        if query.trimmingCharacters(in: .whitespaces).isEmpty {
+            countLabel.stringValue = total == 0 ? "" : "\(total) 条"
+        } else {
+            countLabel.stringValue = "\(rows.count) / \(total)"
+        }
         table.reloadData()
         if rows.isEmpty {
             empty.stringValue = store.items.isEmpty ? "还没有记录\n拷贝点什么试试" : "没有找到匹配的记录"
@@ -401,10 +654,17 @@ final class PanelController: NSObject, NSTableViewDataSource, NSTableViewDelegat
         let it = rows[row]
         cell.title.stringValue = it.title
         cell.subtitle.stringValue = subtitle(for: it)
-        cell.hint.stringValue = row < 9 ? "⌘\(row + 1)" : ""
+        if row < 9 {
+            cell.hint.stringValue = "⌘\(row + 1)"
+            cell.hintBox.isHidden = false
+        } else {
+            cell.hint.stringValue = ""
+            cell.hintBox.isHidden = true
+        }
         cell.pin.isHidden = !it.pinned
-        cell.icon.image = icon(for: it)
-        cell.icon.contentTintColor = it.kind == .text ? .secondaryLabelColor : nil
+        let (style, img) = iconAppearance(for: it)
+        cell.configureIcon(style: style, image: img)
+        cell.setSelected(tableView.selectedRow == row)
         return cell
     }
 
@@ -415,8 +675,15 @@ final class PanelController: NSObject, NSTableViewDataSource, NSTableViewDelegat
         parts.append(age < 60 ? "刚刚" : relative.localizedString(for: it.date, relativeTo: Date()))
         switch it.kind {
         case .text:
-            let n = it.text?.count ?? 0
-            if n > 80 { parts.append("\(n) 字") }
+            switch it.textBadge {
+            case .color: parts.append("色值")
+            case .link: parts.append("链接")
+            case .code: parts.append("代码")
+            case .path: parts.append("路径")
+            case .plain:
+                let n = it.text?.count ?? 0
+                if n > 80 { parts.append("\(n) 字") }
+            }
         case .files:
             if let first = it.files?.first {
                 parts.append(((first as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath)
@@ -426,26 +693,55 @@ final class PanelController: NSObject, NSTableViewDataSource, NSTableViewDelegat
         return parts.joined(separator: " · ")
     }
 
-    private func icon(for it: ClipItem) -> NSImage? {
+    private func iconAppearance(for it: ClipItem) -> (RowCell.IconStyle, NSImage?) {
         switch it.kind {
         case .text:
-            return NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: "文字")
+            let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
+            switch it.textBadge {
+            case .color(let hex):
+                return (.color(nsColor(hex: hex)), nil)
+            case .link:
+                return (.symbol(.systemBlue, plain: false),
+                        NSImage(systemSymbolName: "link", accessibilityDescription: "链接")?.withSymbolConfiguration(cfg))
+            case .code:
+                return (.symbol(.systemPurple, plain: false),
+                        NSImage(systemSymbolName: "chevron.left.forwardslash.chevron.right", accessibilityDescription: "代码")?.withSymbolConfiguration(cfg))
+            case .path:
+                return (.symbol(.systemTeal, plain: false),
+                        NSImage(systemSymbolName: "folder", accessibilityDescription: "路径")?.withSymbolConfiguration(cfg))
+            case .plain:
+                return (.symbol(.secondaryLabelColor, plain: true),
+                        NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: "文字")?.withSymbolConfiguration(cfg))
+            }
         case .files:
-            guard let first = it.files?.first else { return nil }
-            return NSWorkspace.shared.icon(forFile: first)
+            guard let first = it.files?.first else { return (.file, nil) }
+            return (.file, NSWorkspace.shared.icon(forFile: first))
         case .image:
-            if let cached = thumbs.object(forKey: it.id as NSString) { return cached }
+            if let cached = thumbs.object(forKey: it.id as NSString) { return (.image, cached) }
             guard let url = store.imageURL(for: it), let src = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
                       kCGImageSourceCreateThumbnailFromImageAlways: true,
-                      kCGImageSourceThumbnailMaxPixelSize: 96,
+                      kCGImageSourceThumbnailMaxPixelSize: 160,
                       kCGImageSourceCreateThumbnailWithTransform: true,
                   ] as CFDictionary) else {
-                return NSImage(systemSymbolName: "photo", accessibilityDescription: "图片")
+                let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .medium)
+                return (.symbol(.secondaryLabelColor, plain: true),
+                        NSImage(systemSymbolName: "photo", accessibilityDescription: "图片")?.withSymbolConfiguration(cfg))
             }
-            let img = NSImage(cgImage: cg, size: NSSize(width: cg.width / 2, height: cg.height / 2))
+            let side = min(cg.width, cg.height)
+            let crop = CGRect(x: (cg.width - side) / 2, y: (cg.height - side) / 2, width: side, height: side)
+            let square = cg.cropping(to: crop) ?? cg
+            let img = NSImage(cgImage: square, size: NSSize(width: 32, height: 32))
             thumbs.setObject(img, forKey: it.id as NSString)
-            return img
+            return (.image, img)
         }
+    }
+
+    private func nsColor(hex: String) -> NSColor {
+        let v = UInt32(hex, radix: 16) ?? 0x34A77A
+        return NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255,
+                       green: CGFloat((v >> 8) & 0xFF) / 255,
+                       blue: CGFloat(v & 0xFF) / 255,
+                       alpha: 1)
     }
 }

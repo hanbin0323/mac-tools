@@ -25,7 +25,7 @@ GUIDE="$PROJ/安装说明.txt"
 [ -f "$GUIDE" ] || { echo "✗ 缺少 $GUIDE（给使用者看的安装说明，会放进安装盘）"; exit 1; }
 grep -q '"dist"' "$PROJ/build.sh" || { echo "✗ $PROJ/build.sh 不支持 dist（参照 ~/mac-tools/clipboard-history/build.sh）"; exit 1; }
 
-echo "══ $DISPLAY_NAME（$NAME）"
+echo "══ ${DISPLAY_NAME}（${NAME}）"
 echo "── 1/3 编译、签名、公证 app"
 ( cd "$PROJ" && ./build.sh dist )
 

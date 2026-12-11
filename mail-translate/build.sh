@@ -37,7 +37,7 @@ cp Resources/AppIcon.icns "$EXT/Contents/Resources/"
 # 钥匙串里有 "Developer ID Application" 证书就用它（可以公证后发给别人）；没有就用本机临时签名。
 SIGN_ID="${SIGN_ID:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)}"
 if [ -n "$SIGN_ID" ] && [ "$SIGN_ID" != "-" ]; then TS="--timestamp"; else SIGN_ID="-"; TS=""; fi
-echo "→ 签名（$SIGN_ID）"
+echo "→ 签名（${SIGN_ID}）"
 codesign --force --sign "$SIGN_ID" --options runtime $TS --entitlements Resources/Ext.entitlements "$EXT"
 codesign --force --sign "$SIGN_ID" --options runtime $TS "$APP"
 codesign --verify --deep --strict "$APP"

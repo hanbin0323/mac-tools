@@ -32,7 +32,7 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 
 SIGN_ID="${SIGN_ID:-$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)}"
 if [ -n "$SIGN_ID" ] && [ "$SIGN_ID" != "-" ]; then
-  echo "→ 签名（$SIGN_ID）"
+  echo "→ 签名（${SIGN_ID}）"
   codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$APP"
 else
   SIGN_ID="-"

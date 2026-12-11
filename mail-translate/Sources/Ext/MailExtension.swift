@@ -97,15 +97,21 @@ final class PanelViewController: MEExtensionViewController {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func loadView() {
+        for ctrl in [modeControl, styleControl, darkControl] {
+            ctrl.segmentDistribution = .fillEqually
+            ctrl.target = self
+            ctrl.action = #selector(changed)
+            ctrl.translatesAutoresizingMaskIntoConstraints = false
+            ctrl.widthAnchor.constraint(equalToConstant: 246).isActive = true
+        }
         modeControl.selectedSegment = Self.modes.firstIndex(of: cfg.mode) ?? 0
-        modeControl.target = self
-        modeControl.action = #selector(changed)
         styleControl.selectedSegment = Self.styles.firstIndex(of: cfg.style) ?? 0
-        styleControl.target = self
-        styleControl.action = #selector(changed)
         darkControl.selectedSegment = Self.darkModes.firstIndex(of: cfg.darkMode) ?? 0
-        darkControl.target = self
-        darkControl.action = #selector(changed)
+        styleControl.isEnabled = cfg.mode == "bilingual"
+
+        let divider = NSBox()
+        divider.boxType = .separator
+        divider.translatesAutoresizingMaskIntoConstraints = false
 
         let retranslate = NSButton(title: "重新翻译这封邮件", target: self, action: #selector(retranslateTapped))
         let openApp = NSButton(title: "更多设置…", target: self, action: #selector(openAppTapped))
@@ -117,31 +123,41 @@ final class PanelViewController: MEExtensionViewController {
             let label = NSTextField(labelWithString: title)
             label.font = .systemFont(ofSize: 12)
             label.textColor = .secondaryLabelColor
-            label.widthAnchor.constraint(equalToConstant: 34).isActive = true
+            label.translatesAutoresizingMaskIntoConstraints = false
+            label.widthAnchor.constraint(equalToConstant: 36).isActive = true
             let r = NSStackView(views: [label, control])
-            r.spacing = 8
+            r.alignment = .centerY
+            r.spacing = 10
             return r
         }
         let buttons = NSStackView(views: [retranslate, openApp])
         buttons.spacing = 8
 
-        let stack = NSStackView(views: [row("显示", modeControl), row("样式", styleControl), row("深色", darkControl), buttons, hint])
+        let stack = NSStackView(views: [
+            row("显示", modeControl),
+            row("样式", styleControl),
+            row("深色", darkControl),
+            divider,
+            buttons,
+            hint,
+        ])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 12
         stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: 330, height: 216))
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: 326, height: 226))
         root.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             stack.topAnchor.constraint(equalTo: root.topAnchor),
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            divider.widthAnchor.constraint(equalToConstant: 292),
         ])
         view = root
-        preferredContentSize = NSSize(width: 330, height: 216)
+        preferredContentSize = NSSize(width: 326, height: 226)
     }
 
     @objc private func changed() {
@@ -149,6 +165,7 @@ final class PanelViewController: MEExtensionViewController {
         cfg.mode = Self.modes[max(0, modeControl.selectedSegment)]
         cfg.style = Self.styles[max(0, styleControl.selectedSegment)]
         cfg.darkMode = Self.darkModes[max(0, darkControl.selectedSegment)]
+        styleControl.isEnabled = cfg.mode == "bilingual"
         ConfigStore.save(cfg)
         Engine.shared.requestReload("settings changed in panel")
     }
