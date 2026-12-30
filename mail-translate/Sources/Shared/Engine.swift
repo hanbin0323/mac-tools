@@ -76,6 +76,8 @@ final class Engine {
 
         let bytes = [UInt8](data)
         let root = MIME.parse(bytes)
+        // 草稿完全不碰：Mail 会把改写后的正文当成草稿内容存回去，译文和深色样式就会跟着发出去。
+        if root.isMailDraft { return skip("草稿") }
         if root.type == "multipart/signed" || root.type == "multipart/encrypted" || root.type.contains("pkcs7") {
             return skip("签名或加密邮件")
         }

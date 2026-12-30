@@ -1,6 +1,7 @@
 #!/bin/bash
 # 编译并打包 邮件翻译.app（主程序 + Mail 扩展）和命令行测试工具 mt-cli。
 #   ./build.sh            只编译，产物在 build/
+#   ./build.sh test       编译后跑自测：草稿不能被改写，样式不能影响转发
 #   ./build.sh dist       编译、签名、提交苹果公证，产出可以发给别人的 dist/$NAME.zip
 #                         （先运行一次 xcrun notarytool store-credentials notary 存好凭据）
 #   ./build.sh install    编译后装到 /Applications 并向系统登记扩展
@@ -42,6 +43,28 @@ codesign --force --sign "$SIGN_ID" --options runtime $TS --entitlements Resource
 codesign --force --sign "$SIGN_ID" --options runtime $TS "$APP"
 codesign --verify --deep --strict "$APP"
 echo "✓ $APP"
+
+if [ "${1:-}" = "test" ]; then
+  T="$(mktemp -d)"
+  trap 'rm -rf "$T"' EXIT
+  # 始终深色 + 手动翻译：不依赖语言包，普通邮件也一定会被改写。
+  echo '{"darkMode":"on","trigger":"manual"}' > "$T/config.json"
+  grep -v '^X-Uniform-Type-Identifier:' Tests/draft-html.eml > "$T/normal.eml"
+  MT_HOME="$T" build/mt-cli Tests/draft-html.eml -o "$T/draft-out.eml" > "$T/draft.txt"
+  MT_HOME="$T" build/mt-cli "$T/normal.eml" -o "$T/normal-out.eml" > "$T/normal.txt"
+  if ! grep -q '^结果: 草稿$' "$T/draft.txt" || [ -e "$T/draft-out.eml" ]; then
+    echo "✗ 草稿被改写了"; cat "$T/draft.txt"; exit 1
+  fi
+  if [ ! -e "$T/normal-out.eml" ]; then
+    echo "✗ 同样内容的普通邮件没有被处理"; cat "$T/normal.txt"; exit 1
+  fi
+  # 转发时 Mail 会把样式块一起引用过去，所以规则必须都限定在本页，也不能有管整个页面的声明。
+  MT_HOME="$T" build/mt-cli "$T/normal.eml" --html "$T/normal.html" > /dev/null
+  if ! grep -q 'html\[data-mt-page=' "$T/normal.html" || grep -Eq ':root|<meta name="(supported-)?color-scheme' "$T/normal.html"; then
+    echo "✗ 深色样式没有限定在本页，会跟着转发带出去"; exit 1
+  fi
+  echo "✓ 自测通过：草稿保持原样，普通邮件照常处理，深色样式只对本页生效"
+fi
 
 if [ "${1:-}" = "install" ]; then
   DEST="/Applications/$NAME.app"

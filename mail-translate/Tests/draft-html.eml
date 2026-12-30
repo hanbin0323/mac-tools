@@ -1,0 +1,23 @@
+From: Alex <alex@example.org>
+To: store@example.com
+Subject: Photos of the damaged item
+Date: Wed, 30 Dec 2026 09:00:00 +0000
+X-Uniform-Type-Identifier: com.apple.mail-draft
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="MIX"
+
+--MIX
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+<html><body><p style="color:#000000">Hello, please find a photo of the damaged item attached to this message.</p>
+<p style="color:#333333">Best regards, Alex</p></body></html>
+
+--MIX
+Content-Type: image/gif; name="photo.gif"
+Content-Disposition: attachment; filename="photo.gif"
+Content-Transfer-Encoding: base64
+
+R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7
+
+--MIX--

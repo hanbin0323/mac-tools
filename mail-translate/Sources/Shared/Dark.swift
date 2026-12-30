@@ -217,14 +217,22 @@ final class DarkContext {
     /// true：始终深色；false：跟随系统外观。
     let always: Bool
     let base: RGBA
+    private let page: PageMark
 
     private var variables: [String: Int] = [:]      // "色调|原颜色" → 变量序号
     private var variableValues: [String] = []
-    private var bgAttrs: [String: Int] = [:]        // 深色值 → data-mtb 序号
-    private var fgAttrs: [String: Int] = [:]        // 深色值 → data-mtc 序号
+    // 原颜色 → 序号和深色值，对应 data-mtb / data-mtc
+    private var bgAttrs: [String: (n: Int, dark: String)] = [:]
+    private var fgAttrs: [String: (n: Int, dark: String)] = [:]
+
+    /// `<body>` 的颜色。Mail 转发时会把选中内容外层“算出来的颜色”写死在引用里，
+    /// 所以 `<body>` 上必须保持原色，深色底和默认文字颜色另外想办法画，见 headBlock。
+    private var bodyText: (color: RGBA, rank: Int) = (RGBA(hex: 0x000000), 0)
+    private var bodyBackground: (color: RGBA, rank: Int)?
 
     /// 深色模式关闭、或者邮件自己已经适配了深色（跟随系统时尊重它）时返回 nil。
-    init?(cfg: Config, emailSupportsDark: Bool) {
+    init?(cfg: Config, emailSupportsDark: Bool, page: PageMark) {
+        self.page = page
         switch cfg.darkMode {
         case "on": always = true
         case "auto":
@@ -267,6 +275,33 @@ final class DarkContext {
         return out
     }
 
+    /// 记下 `<body>` / `<html>` 的颜色。rank：1 老式属性，2 样式表，3 行内样式。
+    private func noteBody(declarations css: String, rank: Int) {
+        let ns = css as NSString
+        for m in Self.declaration.matches(in: css, range: NSRange(location: 0, length: ns.length)) {
+            let prop = ns.substring(with: m.range(at: 1)).lowercased()
+            guard prop == "color" || prop == "background" || prop == "background-color" else { continue }
+            let value = ns.substring(with: m.range(at: 2)) as NSString
+            let color = Self.colorToken.matches(in: value as String, range: NSRange(location: 0, length: value.length))
+                .lazy.compactMap { CSSColor.legacy(value.substring(with: $0.range)) }.first
+            if let color { noteBody(color, isText: prop == "color", rank: rank) }
+        }
+    }
+
+    private func noteBody(_ color: RGBA, isText: Bool, rank: Int) {
+        if isText {
+            if rank >= bodyText.rank { bodyText = (color, rank) }
+        } else if rank >= bodyBackground?.rank ?? 0 {
+            bodyBackground = (color, rank)
+        }
+    }
+
+    private static func selectsBody(_ selector: String) -> Bool {
+        selector.lowercased().split(separator: ",").contains {
+            ["body", "html", "html body", "html>body", "html > body"].contains($0.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
     private func rewriteValue(_ value: String, _ tone: DarkTone) -> String {
         let ns = value as NSString
         var out = ""
@@ -302,7 +337,7 @@ final class DarkContext {
             n = variableValues.count
             variables[key] = n
         }
-        return "var(--mt-\(n), \(token))"
+        return "var(--mt-\(page.id)-\(n), \(token))"
     }
 
     /// 改写 <style> 里的样式表：只动最内层花括号里的声明，选择器不碰。
@@ -313,8 +348,12 @@ final class DarkContext {
         var out = ""
         var last = 0
         for m in matches {
-            out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
-            out += rewriteDeclarations(ns.substring(with: m.range))
+            let before = ns.substring(with: NSRange(location: last, length: m.range.location - last))
+            let block = ns.substring(with: m.range)
+            let selector = before.split(whereSeparator: { "{};".contains($0) }).last.map(String.init) ?? ""
+            if Self.selectsBody(selector) { noteBody(declarations: block, rank: 2) }
+            out += before
+            out += rewriteDeclarations(block)
             last = m.range.location + m.range.length
         }
         out += ns.substring(from: last)
@@ -369,19 +408,22 @@ final class DarkContext {
 
             switch attr {
             case "style":
+                if name == "body" { noteBody(declarations: value, rank: 3) }
                 let rewritten = rewriteDeclarations(value)
                 if rewritten != value {
                     edits.append((valueStart..<valueEnd, quoted ? rewritten : "\"\(rewritten)\""))
                 }
             case "bgcolor":
                 if let c = CSSColor.legacy(value) {
+                    if name == "body" { noteBody(c, isText: false, rank: 1); break }
                     let dark = DarkTone.background.convert(c, base: base).css
-                    if dark != c.css { extra += " data-mtb=\"\(index(of: dark, in: &bgAttrs))\"" }
+                    if dark != c.css { extra += " data-mtb=\"\(page.id)-\(index(of: c.css, dark, in: &bgAttrs))\"" }
                 }
             case "color" where name == "font", "text" where name == "body":
                 if let c = CSSColor.legacy(value) {
+                    if name == "body" { noteBody(c, isText: true, rank: 1); break }
                     let dark = DarkTone.text.convert(c, base: base).css
-                    if dark != c.css { extra += " data-mtc=\"\(index(of: dark, in: &fgAttrs))\"" }
+                    if dark != c.css { extra += " data-mtc=\"\(page.id)-\(index(of: c.css, dark, in: &fgAttrs))\"" }
                 }
             default:
                 break
@@ -406,38 +448,48 @@ final class DarkContext {
         return String(decoding: out, as: UTF8.self)
     }
 
-    private func index(of css: String, in table: inout [String: Int]) -> Int {
-        if let k = table[css] { return k }
+    private func index(of original: String, _ dark: String, in table: inout [String: (n: Int, dark: String)]) -> Int {
+        if let k = table[original] { return k.n }
         let k = table.count + 1
-        table[css] = k
+        table[original] = (k, dark)
         return k
     }
 
     /// 放在邮件最前面的声明和样式块。要在整封邮件处理完之后再调用。
     func headBlock() -> String {
-        let foreground = DarkTone.text.convert(RGBA(hex: 0x000000), base: base).css
+        let foreground = DarkTone.text.convert(bodyText.color, base: base).css
+        let canvas = bodyBackground.map { DarkTone.background.convert($0.color, base: base).css } ?? base.css
         let link = DarkTone.text.convert(RGBA(hex: 0x0A60D0), base: base).css
         let visited = DarkTone.text.convert(RGBA(hex: 0x6A3FB5), base: base).css
 
-        var rules = ""
-        if !variableValues.isEmpty {
-            rules += ":root{" + variableValues.enumerated()
-                .map { "--mt-\($0.offset + 1):\($0.element)" }.joined(separator: ";") + "}"
-        }
+        // 所有规则都限定在本页，见 PageMark。转发时 Mail 会把命中的规则抄成行内样式，
+        // 所以每个颜色都写成“变量，原颜色”：离开本页后变量没有定义，显示原颜色。
+        let html = page.selector
+        let v = "--mt-\(page.id)-"
+        let attrs = bgAttrs.map { (original: $0.key, n: $0.value.n, dark: $0.value.dark, tag: "b", prop: "background-color") }
+            .sorted { $0.n < $1.n }
+            + fgAttrs.map { (original: $0.key, n: $0.value.n, dark: $0.value.dark, tag: "c", prop: "color") }
+            .sorted { $0.n < $1.n }
+
+        var values = variableValues.enumerated().map { "\(v)\($0.offset + 1):\($0.element)" }
+        values += ["\(v)f:\(foreground)", "\(v)l:\(link)", "\(v)v:\(visited)"]
+        values += attrs.map { "\(v)\($0.tag)\($0.n):\($0.dark)" }
+
+        var rules = "\(html){" + values.joined(separator: ";") + "}"
+        // 底色用渐变画，不算进“背景色”，转发时就不会被写死；<body> 的文字保持原色，
+        // 默认的浅色文字加在它的下一层上（直接写在 <body> 里的文字由 HTMLDoc 包一层 <span>）。
+        rules += "\(html){background-image:linear-gradient(\(canvas),\(canvas)) !important}"
+        rules += "\(html),\(html) body{background-color:transparent !important;color:\(bodyText.color.css) !important}"
         // :where() 的优先级是零：邮件自己写的任何规则都能盖过这些默认值。
-        rules += ":where(html){background-color:\(base.css);color:\(foreground)}"
-        rules += ":where(a:link){color:\(link)}:where(a:visited){color:\(visited)}"
-        for (css, k) in bgAttrs.sorted(by: { $0.value < $1.value }) {
-            rules += ":where([data-mtb=\"\(k)\"]){background-color:\(css)}"
-        }
-        for (css, k) in fgAttrs.sorted(by: { $0.value < $1.value }) {
-            rules += ":where([data-mtc=\"\(k)\"]){color:\(css)}"
+        rules += ":where(\(html) body > *){color:var(\(v)f, inherit)}"
+        rules += ":where(\(html) a:link){color:var(\(v)l, LinkText)}:where(\(html) a:visited){color:var(\(v)v, VisitedText)}"
+        for x in attrs {
+            rules += ":where(\(html) [data-mt\(x.tag)=\"\(page.id)-\(x.n)\"]){\(x.prop):var(\(v)\(x.tag)\(x.n), \(x.original))}"
         }
 
         let scheme = always ? "dark" : "light dark"
         let body = always ? rules : "@media (prefers-color-scheme:dark){\(rules)}"
-        return "<meta name=\"color-scheme\" content=\"\(scheme)\">"
-            + "<meta name=\"supported-color-schemes\" content=\"\(scheme)\">"
-            + "<style data-mt-dark>:root{color-scheme:\(scheme) !important}\(body)</style>"
+        // 不用 <meta name="color-scheme">：它会跟着转发带出去，而且没法限定在本页。
+        return "<style data-mt-dark>\(html){color-scheme:\(scheme) !important}\(body)</style>"
     }
 }

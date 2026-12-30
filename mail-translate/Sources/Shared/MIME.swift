@@ -35,6 +35,11 @@ final class MIMEPart {
     }
 
     func field(_ name: String) -> String? { fields.first { $0.name == name }?.value }
+
+    /// Mail 存草稿时加的标记，发出去的邮件里没有。
+    var isMailDraft: Bool {
+        field("x-uniform-type-identifier")?.trimmingCharacters(in: .whitespaces).lowercased() == "com.apple.mail-draft"
+    }
 }
 
 enum MIME {

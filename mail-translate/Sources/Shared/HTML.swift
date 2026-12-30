@@ -11,6 +11,38 @@ protocol TranslatableDoc {
 
 // MARK: - 样式
 
+/// 把插件加的样式和译文绑在“当前阅读的这一页”上。
+///
+/// 转发或回复时，Mail 引用的是改写后的正文，<style> 有时也会一起带过去。所以样式规则都要求
+/// `<html>` 上有这一页的标记：内容被引用进别的邮件后标记对不上，颜色退回原样，译文保持隐藏。
+/// 标记按邮件内容计算，每封不同，以前转发出去的内容再打开时不会和当前页串在一起。
+struct PageMark {
+    let id: String
+
+    init(_ source: String) { id = String(Engine.hash(Data(source.utf8)).prefix(8)) }
+
+    var attribute: String { " data-mt-page=\"\(id)\"" }
+    var selector: String { "html[data-mt-page=\"\(id)\"]" }
+
+    /// 译文默认隐藏，只在本页显示；仅译文模式下，本页隐藏原文。
+    var translationStyle: String {
+        "<style data-mt-text>\(selector) .mt-tr-\(id){display:block !important}"
+            + "\(selector) .mt-ti-\(id){display:inline !important}"
+            // 不能用 display:none：Mail 引用时会丢掉没渲染的内容，转发出去就成了空白。
+            // 用变量让原文在本页不占位、看不见，离开本页就恢复。
+            + "\(selector){--mt-\(id)-p:absolute;--mt-\(id)-z:0;--mt-\(id)-o:0;--mt-\(id)-w:pre}"
+            + "\(selector) .mt-src-\(id){position:var(--mt-\(id)-p, static);"
+            + "font-size:var(--mt-\(id)-z, inherit);opacity:var(--mt-\(id)-o, 1);"
+            + "white-space:var(--mt-\(id)-w, inherit)}</style>"
+    }
+
+    /// 仅译文模式：原文留在原位，转发出去时显示的就是它。
+    func original(_ html: String) -> String { "<span class=\"mt-src-\(id)\">\(html)</span>" }
+    func inlineTranslation(_ html: String) -> String {
+        "<span class=\"mt-ti-\(id)\" style=\"display:none\">\(html)</span>"
+    }
+}
+
 enum Style {
     static func escape(_ s: String) -> String {
         var out = ""
@@ -37,10 +69,10 @@ enum Style {
         return "#34A77A"
     }
 
-    /// 插在原文段落后面的译文块。用 span + display:block，放进 <p>、<td>、<li> 里都合法。
-    static func translationBlock(_ text: String, cfg: Config) -> String {
+    /// 插在原文段落后面的译文块。用 span，由 PageMark 的样式显示成块，放进 <p>、<td>、<li> 里都合法。
+    static func translationBlock(_ text: String, cfg: Config, page: PageMark) -> String {
         let color = safeColor(cfg.accentColor)
-        var css = "display:block;margin:6px 0 8px 0;line-height:1.62;font-weight:normal;font-style:normal;letter-spacing:normal;text-transform:none;"
+        var css = "display:none;margin:6px 0 8px 0;line-height:1.62;font-weight:normal;font-style:normal;letter-spacing:normal;text-transform:none;"
         switch cfg.style {
         case "plain": break
         case "highlight": css += "padding:5px 10px;background:\(color)20;border-radius:6px;"
@@ -48,7 +80,7 @@ enum Style {
         }
         if cfg.fontScale != 100 { css += "font-size:\(max(50, min(200, cfg.fontScale)))%;" }
         if cfg.opacity < 100 { css += "opacity:\(Double(max(20, cfg.opacity)) / 100);" }
-        return "<span class=\"mt-tr\" style=\"\(css)\">\(escapeWithBreaks(text))</span>"
+        return "<span class=\"mt-tr-\(page.id)\" style=\"\(css)\">\(escapeWithBreaks(text))</span>"
     }
 
     /// 译文和原文实质相同（品牌名、数字等）就不显示。
@@ -277,6 +309,9 @@ final class HTMLDoc: TranslatableDoc {
     }
 
     private let toks: [HTok]
+    private let page: PageMark
+    /// 直接写在 <body> 里、没有标签包着的文字。深色模式要给它们包一层 <span> 才能单独上色。
+    private var bareText: Set<Int> = []
     private(set) var segments: [Segment] = []
     /// 邮件自己已经适配了深色外观（带 prefers-color-scheme 规则或 color-scheme 声明）。
     private(set) var supportsDark = false
@@ -307,6 +342,7 @@ final class HTMLDoc: TranslatableDoc {
     /// `splitLinked`：仅译文模式下，带链接的段落按文本节点分别翻译，这样链接不会丢。
     init(html: String, splitLinked: Bool) {
         toks = HTMLTokenizer.tokenize(html)
+        page = PageMark(html)
 
         var inStyle = false
         for t in toks {
@@ -317,7 +353,8 @@ final class HTMLDoc: TranslatableDoc {
                 let l = t.raw.lowercased()
                 if l.contains("color-scheme") && l.contains("dark") { supportsDark = true }
             }
-            inStyle = t.kind == .open && t.name == "style"
+            // 以前转发时带进来的插件样式不算邮件自己的深色适配。
+            inStyle = t.kind == .open && t.name == "style" && !t.raw.contains("data-mt-dark")
         }
 
         var run: [Int] = []
@@ -404,7 +441,13 @@ final class HTMLDoc: TranslatableDoc {
             case .other:
                 continue
             case .text:
-                if skipDepth == 0 { run.append(idx) }
+                if skipDepth == 0 {
+                    run.append(idx)
+                    // <p> 可以不写结束标签，里面的文字也可能其实在 <body> 下；多包一层不影响显示。
+                    if stack.allSatisfy({ ["html", "body", "p"].contains($0.name) }), !TextUtil.isBlank(t.raw) {
+                        bareText.insert(idx)
+                    }
+                }
             case .open:
                 if t.name == "br" {
                     guard skipDepth == 0 else { continue }
@@ -442,34 +485,39 @@ final class HTMLDoc: TranslatableDoc {
         for seg in segments {
             guard let t = tr[seg.text], Style.worthShowing(t, original: seg.text) else { continue }
             if cfg.mode == "replace" {
-                // 译文放进第一个文本节点，保留它两端原有的空白；其余文本节点清空。
+                // 译文放在第一个文本节点旁边，保留它两端原有的空白；原文节点只在本页隐藏。
                 for (n, idx) in seg.textToks.enumerated() {
                     let raw = toks[idx].raw
                     let lead = raw.first.map { $0.isWhitespace } ?? false
                     let trail = raw.last.map { $0.isWhitespace } ?? false
                     if n == 0 {
-                        replace[idx] = (lead ? " " : "") + Style.escapeWithBreaks(t) + (trail ? " " : "")
+                        replace[idx] = page.original(raw) + page.inlineTranslation(
+                            (lead ? " " : "") + Style.escapeWithBreaks(t) + (trail ? " " : ""))
                     } else {
-                        replace[idx] = (lead || trail) ? " " : ""
+                        replace[idx] = page.original(raw) + ((lead || trail) ? page.inlineTranslation(" ") : "")
                     }
                 }
-                for idx in seg.brToks { replace[idx] = "" }
+                for idx in seg.brToks { replace[idx] = page.original(toks[idx].raw) }
             } else {
-                insertAfter[seg.lastTok] = Style.translationBlock(t, cfg: cfg)
+                insertAfter[seg.lastTok] = Style.translationBlock(t, cfg: cfg, page: page)
             }
         }
 
-        let dark = DarkContext(cfg: cfg, emailSupportsDark: supportsDark)
-        // 深色样式块的位置：<head> 后面；没有就 <html> 后面；再没有就 <!DOCTYPE> 后面；都没有才放最前面。
+        let dark = DarkContext(cfg: cfg, emailSupportsDark: supportsDark, page: page)
+        let translated = !insertAfter.isEmpty || !replace.isEmpty
+        guard dark != nil || translated else { return toks.map(\.raw).joined() }
+        // 样式块的位置：<head> 后面；没有就 <html> 后面；再没有就 <!DOCTYPE> 后面；都没有才放最前面。
         // （不能放在 <!DOCTYPE> 前面，那样页面会掉进怪异模式。）
         let anchor = toks.firstIndex { $0.kind == .open && $0.name == "head" }
             ?? toks.firstIndex { $0.kind == .open && $0.name == "html" }
             ?? toks.firstIndex { $0.kind == .other && $0.raw.lowercased().hasPrefix("<!doctype") }
 
+        let htmlTok = toks.firstIndex { $0.kind == .open && $0.name == "html" }
+
         var parts: [String] = []
         parts.reserveCapacity(toks.count + insertAfter.count + 2)
         var slot: Int? = nil
-        if dark != nil && anchor == nil { parts.append(""); slot = 0 }
+        if anchor == nil { parts.append(""); slot = 0 }
 
         var inStyle = false
         for (idx, t) in toks.enumerated() {
@@ -479,23 +527,29 @@ final class HTMLDoc: TranslatableDoc {
             } else if t.kind == .open {
                 piece = t.name == "meta" ? Self.fixCharset(t.raw) : t.raw
                 if let dark { piece = dark.rewriteTag(piece, name: t.name) }
+                if idx == htmlTok { piece = "<html" + page.attribute + piece.dropFirst(5) }
             } else if t.kind == .other, inStyle, let dark {
                 piece = dark.rewriteStylesheet(t.raw)
+            } else if dark != nil, bareText.contains(idx) {
+                piece = "<span>" + t.raw + "</span>"
             } else {
                 piece = t.raw
             }
             parts.append(piece)
             if let extra = insertAfter[idx] { parts.append(extra) }
-            if dark != nil && idx == anchor { parts.append(""); slot = parts.count - 1 }
+            if idx == anchor { parts.append(""); slot = parts.count - 1 }
             inStyle = t.kind == .open && t.name == "style"
         }
         // 变量要等整封邮件扫完才齐，所以样式块最后才填进去。
-        if let dark, let slot { parts[slot] = dark.headBlock() }
+        if let slot {
+            parts[slot] = (htmlTok == nil ? "<html\(page.attribute)>" : "")
+                + (dark?.headBlock() ?? "") + (translated ? page.translationStyle : "")
+        }
         return parts.joined()
     }
 
     func willDarken(_ cfg: Config) -> Bool {
-        DarkContext(cfg: cfg, emailSupportsDark: supportsDark) != nil
+        DarkContext(cfg: cfg, emailSupportsDark: supportsDark, page: page) != nil
     }
 
     /// 输出统一是 UTF-8，<meta> 里声明的其他字符集要改掉。
@@ -514,8 +568,10 @@ final class PlainDoc: TranslatableDoc {
         var text: String?       // 送去翻译的文本
     }
     private var paras: [Para] = []
+    private let page: PageMark
 
     init(text: String) {
+        page = PageMark(text)
         var cur: [String] = []
         func flush() {
             guard !cur.isEmpty else { return }
@@ -546,14 +602,14 @@ final class PlainDoc: TranslatableDoc {
             var shown = Style.escape(p.raw)
             var extra = ""
             if let text = p.text, let t = tr[text], Style.worthShowing(t, original: text) {
-                if cfg.mode == "replace" { shown = Style.escape(t) }
-                else { extra = Style.translationBlock(t, cfg: cfg) }
+                if cfg.mode == "replace" { shown = page.original(shown) + page.inlineTranslation(Style.escape(t)) }
+                else { extra = Style.translationBlock(t, cfg: cfg, page: page) }
             }
             body += "<div style=\"white-space:pre-wrap;margin:0 0 1em 0\">\(shown)\(extra)</div>\n"
         }
-        let dark = DarkContext(cfg: cfg, emailSupportsDark: false)?.headBlock() ?? ""
+        let dark = DarkContext(cfg: cfg, emailSupportsDark: false, page: page)?.headBlock() ?? ""
         return """
-        <html><head><meta charset="utf-8">\(dark)</head>\
+        <html\(page.attribute)><head><meta charset="utf-8">\(dark)\(page.translationStyle)</head>\
         <body style="font-family:-apple-system,'PingFang SC','Helvetica Neue',sans-serif;font-size:14.5px;line-height:1.65;max-width:700px;padding:4px 2px">
         \(body)</body></html>
         """
